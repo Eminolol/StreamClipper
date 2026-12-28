@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamClipper Local — Studio</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>StreamClipper Local</h1>
+      <span class="badge">RTX 3060 · 100% Local en F:</span>
+    </div>
+    <div class="top-actions">
+      <button id="btnWatcher" class="btn btn-secondary">OBS Watch Folder: OFF</button>
+      <button id="btnNavNew" class="btn btn-primary">+ Nuevo Video / Stream</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Sidebar: Projects & Schedule -->
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <h2>Proyectos</h2>
+        <div id="projectList" class="project-list"></div>
+      </div>
+      <div class="sidebar-section">
+        <h2>Cola Programada</h2>
+        <div id="scheduleList" class="schedule-list"></div>
+        <button id="btnRunSchedule" class="btn btn-small btn-secondary" style="width:100%;margin-top:8px;">Procesar cola ahora</button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <section class="content">
+      <!-- New Project Form -->
+      <div id="viewNew" class="card">
+        <h2>Nuevo Proyecto (Stream / Video / VOD)</h2>
+        <div class="tabs">
+          <button class="tab active" data-src="url">URL (YouTube / Twitch / Kick)</button>
+          <button class="tab" data-src="file">Ruta Local (F:\...)</button>
+          <button class="tab" data-src="upload">Subir Archivo</button>
+        </div>
+
+        <form id="newProjectForm" class="form-grid">
+          <div class="field full" id="fieldUrl">
+            <label>URL del VOD o Video</label>
+            <input type="text" id="inputUrl" placeholder="https://www.twitch.tv/videos/... o https://youtu.be/..." />
+          </div>
+          <div class="field full hidden" id="fieldFile">
+            <label>Ruta del archivo en tu PC</label>
+            <input type="text" id="inputFilePath" placeholder="F:\Videos\mi_stream.mp4" />
+          </div>
+          <div class="field full hidden" id="fieldUpload">
+            <label>Seleccionar archivo de video</label>
+            <input type="file" id="inputFileUpload" accept="video/*" />
+          </div>
+
+          <div class="field">
+            <label>Juego o Tema (para tendencias crecientes)</label>
+            <input type="text" id="inputTopic" placeholder="Ej: Valorant, Fortnite, Minecraft, Podcast..." />
+          </div>
+          <div class="field">
+            <label>Preset de OBS / Formato</label>
+            <select id="selectPreset"></select>
+          </div>
+          <div class="field">
+            <label>Idioma</label>
+            <select id="selectLang">
+              <option value="auto">Automático (ES/EN)</option>
+              <option value="es">Español</option>
+              <option value="en">Inglés</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Cantidad de Clips</label>
+            <input type="number" id="inputMaxClips" value="5" min="1" max="15" />
+          </div>
+          <div class="field">
+            <label>Modelo Ollama Local</label>
+            <select id="selectOllama">
+              <option value="qwen2.5:7b">qwen2.5:7b (Rápido · 5 GB)</option>
+              <option value="qwen2.5:14b">qwen2.5:14b (Máxima calidad · 9 GB)</option>
+            </select>
+          </div>
+          <div class="field checkbox-field">
+            <label><input type="checkbox" id="chkVisual" /> Activar detección visual de jugadas (HUD)</label>
+          </div>
+
+          <div class="field full">
+            <button type="submit" class="btn btn-primary btn-lg">Analizar, Buscar Tendencias y Generar Clips</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Project Dashboard -->
+      <div id="viewProject" class="hidden">
+        <div class="card project-header">
+          <div>
+            <h2 id="projTitle">Proyecto</h2>
+            <p id="projMeta" class="muted"></p>
+          </div>
+          <div class="header-actions">
+            <button id="btnCompile169" class="btn btn-secondary">Crear Compilación 16:9</button>
+          </div>
+        </div>
+
+        <div id="progressBox" class="card hidden">
+          <div class="progress-row">
+            <span id="progressMsg">Procesando...</span>
+            <span id="progressPct">0%</span>
+          </div>
+          <div class="progress-bar"><div id="progressFill" style="width:0%"></div></div>
+        </div>
+
+        <!-- Rising Trends Card -->
+        <div id="trendsCard" class="card">
+          <h3>Tendencias Crecientes Detectadas</h3>
+          <div id="trendsContent" class="trends-grid"></div>
+        </div>
+
+        <!-- Clips Grid -->
+        <h3 class="section-title">Clips Sugeridos (Ordenados por % Viralidad)</h3>
+        <div id="clipsGrid" class="clips-grid"></div>
+      </div>
+
+      <!-- Clip Editor Modal / Panel -->
+      <div id="viewEditor" class="card hidden">
+        <div class="editor-header">
+          <button id="btnBackProject" class="btn btn-secondary btn-small">← Volver al Proyecto</button>
+          <h2 id="edClipTitle">Editor de Clip</h2>
+          <div class="editor-actions">
+            <button id="btnSaveRender" class="btn btn-primary">Guardar y Re-Renderizar GPU</button>
+          </div>
+        </div>
+
+        <div class="editor-grid">
+          <div class="editor-preview">
+            <video id="edVideo" controls playsinline></video>
+            <div class="timeline-controls">
+              <div class="field">
+                <label>Inicio (seg)</label>
+                <input type="number" step="0.1" id="edStart" />
+              </div>
+              <div class="field">
+                <label>Fin (seg)</label>
+                <input type="number" step="0.1" id="edEnd" />
+              </div>
+            </div>
+            <div class="field">
+              <label>Título Gancho (primeros 3s)</label>
+              <input type="text" id="edHookTitle" />
+            </div>
+
+            <!-- Visual OBS Facecam/Gameplay Box Picker -->
+            <div class="obs-picker">
+              <h4>Encuadre Visual OBS (clic y arrastra)</h4>
+              <div class="obs-toolbar">
+                <select id="edMode">
+                  <option value="split_screen">Split-Screen (Facecam Arriba + Gameplay Abajo)</option>
+                  <option value="face_track">Face-Tracking 9:16 (Cámara completa)</option>
+                </select>
+                <button id="btnDrawFace" class="btn btn-small btn-secondary">Marcar Facecam (Verde)</button>
+                <button id="btnDrawGame" class="btn btn-small btn-secondary">Marcar Gameplay (Azul)</button>
+                <button id="btnSavePreset" class="btn btn-small btn-secondary">Guardar Preset OBS</button>
+              </div>
+              <canvas id="obsCanvas" width="480" height="270"></canvas>
+            </div>
+          </div>
+
+          <div class="editor-side">
+            <div class="sub-panel">
+              <h4>Efectos y Audio Pro</h4>
+              <label class="chk"><input type="checkbox" id="edNormAudio" checked /> Normalizar audio (LUFS -14 + Compresor)</label>
+              <label class="chk"><input type="checkbox" id="edPunchZoom" /> Zoom dinámico en Facecam</label>
+              <label class="chk"><input type="checkbox" id="edSpeakerColors" /> Colores de subtítulo por hablante</label>
+              <label class="chk"><input type="checkbox" id="edDemucs" /> Quitar música con copyright (Demucs GPU)</label>
+              <div class="field">
+                <label>Música de fondo (auto-ducking)</label>
+                <select id="edMusic"><option value="">Sin música de fondo</option></select>
+              </div>
+              <div class="row-2">
+                <div class="field">
+                  <label>Color texto</label>
+                  <input type="color" id="edColorPrimary" value="#ffffff" />
+                </div>
+                <div class="field">
+                  <label>Color resaltado</label>
+                  <input type="color" id="edColorHighlight" value="#ffd700" />
+                </div>
+              </div>
+            </div>
+
+            <div class="sub-panel">
+              <div class="row-between">
+                <h4>Subtítulos Karaoke (edita palabras)</h4>
+                <button id="btnTranslateEn" class="btn btn-small btn-secondary">Traducir a Inglés</button>
+              </div>
+              <textarea id="edSubtitlesText" rows="6" placeholder="Palabras del clip..."></textarea>
+              <small class="muted">Cada línea: <code>inicio-fin | palabra</code>. Puedes corregir faltas aquí.</small>
+            </div>
+
+            <div class="sub-panel">
+              <h4>Programar Publicación</h4>
+              <div class="row-2">
+                <div class="field">
+                  <label>Plataforma</label>
+                  <select id="schedPlatform">
+                    <option value="youtube_shorts">YouTube Shorts (Auto)</option>
+                    <option value="tiktok">TikTok (Paquete listo)</option>
+                    <option value="instagram_reels">Instagram Reels (Paquete listo)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Fecha y hora</label>
+                  <input type="datetime-local" id="schedDate" />
+                </div>
+              </div>
+              <div class="field">
+                <label>Título / Caption</label>
+                <input type="text" id="schedTitle" />
+              </div>
+              <div class="field">
+                <label>Hashtags</label>
+                <input type="text" id="schedTags" />
+              </div>
+              <button id="btnScheduleClip" class="btn btn-primary btn-small">Añadir a Cola Programada</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

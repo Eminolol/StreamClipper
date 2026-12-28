@@ -1,0 +1,26 @@
+# Python & Virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Heavy local binaries, AI models & caches (stay local on F:)
+tools/
+models/
+assets/music/*
+assets/sfx/*
+assets/broll/*
+assets/fonts/*
+!assets/StreamClipper.ico
+
+# User workspace, videos, DB & OAuth secrets
+workspace/
+data.db
+*.mp4
+*.mkv
+*.mov
+*.wav
+*.mp3
+*.log
+youtube_client_secrets.json
+youtube_token.json
