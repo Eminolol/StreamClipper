@@ -7,9 +7,9 @@ from typing import Callable
 from .config import DEFAULT_OLLAMA_MODEL, DEFAULT_WHISPER_MODEL, PROJECTS_DIR
 from .db import get_conn, row_to_dict
 from .ingest import ingest_source
-from .renderer import extract_thumbnail, render_clip
+from .renderer import compute_keep_intervals, extract_thumbnail, render_clip
 from .signals import run_signal_analysis
-from .subtitles import extract_clip_words, generate_karaoke_ass
+from .subtitles import extract_clip_words, generate_karaoke_ass, remap_words_for_jump_cuts
 from .transcribe import transcribe_audio
 from .trends import build_trend_report
 from .virality import select_and_score_clips
@@ -184,6 +184,18 @@ def render_single_clip_by_id(clip_id: str) -> dict:
     words = json.loads(clip["subtitles_json"] or "[]")
     opts = json.loads(clip["render_options_json"] or "{}")
 
+    # Optional Jump Cuts (auto-remove dead silences & remap subtitle timestamps)
+    keep_intervals = None
+    if opts.get("remove_silences") and proj.get("signals_path") and Path(proj["signals_path"]).exists():
+        sig_data = json.loads(Path(proj["signals_path"]).read_text(encoding="utf-8"))
+        keep_intervals = compute_keep_intervals(
+            float(clip["start_sec"]),
+            float(clip["end_sec"]),
+            sig_data.get("silences") or [],
+        )
+        if len(keep_intervals) > 1:
+            words = remap_words_for_jump_cuts(words, keep_intervals)
+
     ass_path = clips_dir / f"{clip_id}.ass"
     generate_karaoke_ass(
         words=words,
@@ -194,7 +206,9 @@ def render_single_clip_by_id(clip_id: str) -> dict:
     )
 
     override_audio = None
-    if opts.get("remove_copyright_music") and proj.get("audio_path"):
+    if opts.get("dub_audio_path") and Path(opts["dub_audio_path"]).exists():
+        override_audio = Path(opts["dub_audio_path"])
+    elif opts.get("remove_copyright_music") and proj.get("audio_path"):
         from .pro_audio import remove_copyright_music_demucs
         override_audio = remove_copyright_music_demucs(Path(proj["audio_path"]), project_dir / "demucs")
 
@@ -209,6 +223,7 @@ def render_single_clip_by_id(clip_id: str) -> dict:
         options=opts,
         ass_path=ass_path,
         override_audio_path=override_audio,
+        keep_intervals=keep_intervals,
     )
 
     thumb_path = clips_dir / f"{clip_id}.jpg"

@@ -7,6 +7,7 @@ MODELS_DIR = ROOT_DIR / "models"
 ASSETS_DIR = ROOT_DIR / "assets"
 SFX_DIR = ASSETS_DIR / "sfx"
 MUSIC_DIR = ASSETS_DIR / "music"
+BROLL_DIR = ASSETS_DIR / "broll"
 FONTS_DIR = ASSETS_DIR / "fonts"
 WORKSPACE_DIR = ROOT_DIR / "workspace"
 WATCH_OBS_DIR = WORKSPACE_DIR / "watch_obs"
@@ -47,7 +48,7 @@ def get_ffprobe_exe() -> str:
 
 def ensure_dirs() -> None:
     for d in (
-        TOOLS_DIR, MODELS_DIR, SFX_DIR, MUSIC_DIR, FONTS_DIR,
+        TOOLS_DIR, MODELS_DIR, SFX_DIR, MUSIC_DIR, BROLL_DIR, FONTS_DIR,
         WATCH_OBS_DIR, PROJECTS_DIR, PRESETS_DIR, FRONTEND_DIR,
     ):
         d.mkdir(parents=True, exist_ok=True)

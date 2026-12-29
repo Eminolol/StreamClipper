@@ -86,6 +86,14 @@ CREATE TABLE IF NOT EXISTS publish_queue (
     created_at REAL NOT NULL,
     FOREIGN KEY(clip_id) REFERENCES clips(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS live_markers (
+    id TEXT PRIMARY KEY,
+    session_name TEXT NOT NULL,
+    offset_sec REAL NOT NULL,
+    note TEXT DEFAULT '',
+    created_at REAL NOT NULL
+);
 """
 
 

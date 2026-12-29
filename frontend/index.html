@@ -14,6 +14,8 @@
       <span class="badge">RTX 3060 · 100% Local en F:</span>
     </div>
     <div class="top-actions">
+      <button id="btnLiveMarker" class="btn btn-secondary">Stream en Vivo (F9): OFF</button>
+      <button id="btnMarkNow" class="btn btn-secondary hidden">★ Marcar Momento</button>
       <button id="btnWatcher" class="btn btn-secondary">OBS Watch Folder: OFF</button>
       <button id="btnNavNew" class="btn btn-primary">+ Nuevo Video / Stream</button>
     </div>
@@ -138,7 +140,10 @@
 
         <div class="editor-grid">
           <div class="editor-preview">
-            <video id="edVideo" controls playsinline></video>
+            <div class="video-stage">
+              <video id="edVideo" controls playsinline></video>
+              <div id="liveSubPreview" class="live-sub-preview">VISTA PREVIA SUBTÍTULOS</div>
+            </div>
             <div class="timeline-controls">
               <div class="field">
                 <label>Inicio (seg)</label>
@@ -172,11 +177,21 @@
 
           <div class="editor-side">
             <div class="sub-panel">
-              <h4>Efectos y Audio Pro</h4>
+              <h4>Efectos, Jump Cuts y Audio Pro</h4>
+              <label class="chk"><input type="checkbox" id="edJumpCuts" /> Jump Cuts automáticos (quitar silencios)</label>
               <label class="chk"><input type="checkbox" id="edNormAudio" checked /> Normalizar audio (LUFS -14 + Compresor)</label>
               <label class="chk"><input type="checkbox" id="edPunchZoom" /> Zoom dinámico en Facecam</label>
               <label class="chk"><input type="checkbox" id="edSpeakerColors" /> Colores de subtítulo por hablante</label>
               <label class="chk"><input type="checkbox" id="edDemucs" /> Quitar música con copyright (Demucs GPU)</label>
+              <div class="field">
+                <label>Plantilla viral de subtítulos (con vista previa en vivo)</label>
+                <select id="edSubPreset">
+                  <option value="hormozi">Hormozi (Amarillo Viral)</option>
+                  <option value="mrbeast">MrBeast (Verde Neón Bold)</option>
+                  <option value="gamer_neon">Gamer Neón (Cian / Morado)</option>
+                  <option value="minimal">Minimalista Limpio</option>
+                </select>
+              </div>
               <div class="field">
                 <label>Música de fondo (auto-ducking)</label>
                 <select id="edMusic"><option value="">Sin música de fondo</option></select>
@@ -195,10 +210,39 @@
 
             <div class="sub-panel">
               <div class="row-between">
-                <h4>Subtítulos Karaoke (edita palabras)</h4>
-                <button id="btnTranslateEn" class="btn btn-small btn-secondary">Traducir a Inglés</button>
+                <h4>SFX / Memes en línea de tiempo</h4>
+                <button id="btnSuggestSfx" class="btn btn-small btn-secondary">Auto-sugerir en picos</button>
               </div>
-              <textarea id="edSubtitlesText" rows="6" placeholder="Palabras del clip..."></textarea>
+              <div class="row-3">
+                <select id="edSfxSelect"><option value="">Elige SFX (assets\sfx\)</option></select>
+                <input type="number" step="0.1" id="edSfxTime" placeholder="Seg (ej. 3.5)" />
+                <button id="btnAddSfx" class="btn btn-small btn-secondary">+ Añadir</button>
+              </div>
+              <div id="sfxList" class="mini-list"></div>
+            </div>
+
+            <div class="sub-panel">
+              <div class="row-between">
+                <h4>B-Roll Local / Pexels</h4>
+                <button id="btnPexelsSearch" class="btn btn-small btn-secondary">Buscar en Pexels</button>
+              </div>
+              <div class="row-3">
+                <select id="edBrollSelect"><option value="">Elige B-Roll (assets\broll\)</option></select>
+                <input type="text" id="edBrollRange" placeholder="Inicio-Fin (ej. 4-7)" />
+                <button id="btnAddBroll" class="btn btn-small btn-secondary">+ Añadir</button>
+              </div>
+              <div id="brollList" class="mini-list"></div>
+            </div>
+
+            <div class="sub-panel">
+              <div class="row-between">
+                <h4>Subtítulos Karaoke y Doblaje Local</h4>
+                <div style="display:flex;gap:6px;">
+                  <button id="btnTranslateEn" class="btn btn-small btn-secondary">Traducir EN</button>
+                  <button id="btnDubEn" class="btn btn-small btn-primary">Doblar Voz EN</button>
+                </div>
+              </div>
+              <textarea id="edSubtitlesText" rows="5" placeholder="Palabras del clip..."></textarea>
               <small class="muted">Cada línea: <code>inicio-fin | palabra</code>. Puedes corregir faltas aquí.</small>
             </div>
 

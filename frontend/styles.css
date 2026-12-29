@@ -128,8 +128,24 @@ input[type="text"], input[type="number"], input[type="datetime-local"], select, 
 
 .editor-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 10px; }
 .editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.editor-preview video { width: 100%; max-height: 420px; background: #000; border-radius: 10px; }
+.video-stage { position: relative; background: #000; border-radius: 10px; overflow: hidden; }
+.editor-preview video { width: 100%; max-height: 420px; background: #000; display: block; }
+.live-sub-preview {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 18%;
+  text-align: center;
+  font-weight: 900;
+  font-size: 20px;
+  pointer-events: none;
+  text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000;
+  letter-spacing: 0.02em;
+}
 .timeline-controls, .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row-3 { display: grid; grid-template-columns: 1.4fr 1fr auto; gap: 6px; margin-bottom: 6px; }
+.mini-list { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.mini-item { display: flex; justify-content: space-between; align-items: center; background: var(--bg); padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); }
 .obs-picker { margin-top: 12px; background: var(--panel2); padding: 10px; border-radius: 10px; }
 .obs-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #obsCanvas { width: 100%; border-radius: 8px; border: 1px solid var(--border); cursor: crosshair; background: #000; }

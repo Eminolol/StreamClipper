@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 
 from backend.config import get_ffmpeg_exe
-from backend.renderer import build_video_filtergraph, render_clip
+from backend.dubbing import synthesize_dub_audio
+from backend.renderer import build_video_filtergraph, compute_keep_intervals, render_clip
 from backend.signals import analyze_audio_signals
-from backend.subtitles import generate_karaoke_ass
+from backend.subtitles import SUBTITLE_PRESETS, generate_karaoke_ass, remap_words_for_jump_cuts
 from backend.trends import extract_keywords
 from backend.virality import normalize_clip_candidates
 
@@ -121,3 +122,33 @@ def test_video_filtergraph_and_real_ffmpeg_render(tmp_path: Path):
         ass_path=ass,
     )
     assert out_mp4.exists() and out_mp4.stat().st_size > 10_000
+
+
+def test_jump_cuts_and_subtitle_remap():
+    silences = [{"start": 12.0, "end": 15.0}]
+    keep = compute_keep_intervals(10.0, 20.0, silences, pad=0.15, min_silence_to_cut=0.75)
+    assert len(keep) == 2
+    words = [
+        {"word": "Antes", "start": 0.5, "end": 1.0, "speaker": 0},
+        {"word": "Despues", "start": 6.0, "end": 6.8, "speaker": 0},
+    ]
+    remapped = remap_words_for_jump_cuts(words, keep)
+    assert len(remapped) == 2
+    assert remapped[1]["start"] < 6.0
+
+
+def test_viral_subtitle_presets_and_local_dubbing(tmp_path: Path):
+    assert "hormozi" in SUBTITLE_PRESETS and "mrbeast" in SUBTITLE_PRESETS
+    ass = tmp_path / "mrbeast.ass"
+    generate_karaoke_ass(
+        [{"word": "clutch", "start": 0.0, "end": 0.5, "speaker": 0}],
+        ass,
+        style={"preset": "mrbeast"},
+    )
+    assert "Impact" in ass.read_text(encoding="utf-8")
+
+    dub_wav = tmp_path / "dub_en.wav"
+    res = synthesize_dub_audio("This is an awesome clutch", "English", dub_wav)
+    assert dub_wav.exists() and dub_wav.stat().st_size > 1000
+    assert res["engine"] in ("xtts_v2_voice_clone", "windows_sapi_offline")
+

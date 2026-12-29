@@ -2,6 +2,9 @@ let currentSourceTab = "url";
 let currentProject = null;
 let currentClip = null;
 let pollTimer = null;
+let subtitlePresets = {};
+let currentSfxEvents = [];
+let currentBrollEvents = [];
 
 // OBS Visual Box Drawer State
 let obsImg = new Image();
@@ -31,11 +34,20 @@ function showView(name) {
 async function init() {
   const health = await api("/api/health");
   updateWatcherBtn(health.watch_obs_running);
+  subtitlePresets = await api("/api/subtitle-presets");
+  const lm = await api("/api/live-marker/status");
+  updateLiveMarkerBtn(lm.active);
   await loadPresets();
   await loadAssets();
   await loadProjects();
   await loadSchedule();
   setupListeners();
+}
+
+function updateLiveMarkerBtn(active) {
+  $("btnLiveMarker").textContent = `Stream en Vivo (F9): ${active ? "ON" : "OFF"}`;
+  $("btnLiveMarker").style.borderColor = active ? "#e74c3c" : "";
+  $("btnMarkNow").classList.toggle("hidden", !active);
 }
 
 function updateWatcherBtn(running) {
@@ -51,9 +63,12 @@ async function loadPresets() {
 
 async function loadAssets() {
   const assets = await api("/api/assets");
-  const sel = $("edMusic");
-  sel.innerHTML = `<option value="">Sin música de fondo</option>` +
-    assets.music.map((m) => `<option value="${m}">${m.split("\\").pop()}</option>`).join("");
+  $("edMusic").innerHTML = `<option value="">Sin música de fondo</option>` +
+    (assets.music || []).map((m) => `<option value="${m}">${m.split("\\").pop()}</option>`).join("");
+  $("edSfxSelect").innerHTML = `<option value="">Elige SFX (assets\\sfx\\)</option>` +
+    (assets.sfx || []).map((s) => `<option value="${s}">${s.split("\\").pop()}</option>`).join("");
+  $("edBrollSelect").innerHTML = `<option value="">Elige B-Roll (assets\\broll\\)</option>` +
+    (assets.broll || []).map((b) => `<option value="${b.path}">${b.name}</option>`).join("");
 }
 
 async function loadProjects() {
@@ -198,6 +213,7 @@ window.openEditor = (clipId) => {
 
   const opts = clip.render_options || {};
   $("edMode").value = opts.mode || "split_screen";
+  $("edJumpCuts").checked = !!opts.remove_silences;
   $("edNormAudio").checked = opts.normalize_audio !== false;
   $("edPunchZoom").checked = !!opts.punch_in_zoom;
   $("edSpeakerColors").checked = !!opts.speaker_colors;
@@ -205,8 +221,15 @@ window.openEditor = (clipId) => {
   $("edMusic").value = opts.music_path || "";
 
   const st = opts.subtitle_style || {};
+  $("edSubPreset").value = st.preset || "hormozi";
   $("edColorPrimary").value = st.primary_color || "#ffffff";
   $("edColorHighlight").value = st.highlight_color || "#ffd700";
+
+  currentSfxEvents = Array.isArray(opts.sfx_events) ? [...opts.sfx_events] : [];
+  currentBrollEvents = Array.isArray(opts.broll_events) ? [...opts.broll_events] : [];
+  renderSfxList();
+  renderBrollList();
+  updateLiveSubtitlePreview(0);
 
   facecamRect = opts.facecam_rect || { x: 0.02, y: 0.05, w: 0.28, h: 0.30 };
   gameplayRect = opts.gameplay_rect || { x: 0.18, y: 0.0, w: 0.64, h: 1.0 };
@@ -271,9 +294,153 @@ function parseSubtitlesTextarea() {
   return words;
 }
 
+function renderSfxList() {
+  const el = $("sfxList");
+  if (!currentSfxEvents.length) {
+    el.innerHTML = `<span class="muted">Sin SFX añadidos.</span>`;
+    return;
+  }
+  el.innerHTML = currentSfxEvents.map((s, i) => `
+    <div class="mini-item">
+      <span>${s.time}s · ${s.path.split("\\").pop()}</span>
+      <button class="btn btn-small btn-secondary" onclick="removeSfx(${i})">✕</button>
+    </div>
+  `).join("");
+}
+window.removeSfx = (i) => { currentSfxEvents.splice(i, 1); renderSfxList(); };
+
+function renderBrollList() {
+  const el = $("brollList");
+  if (!currentBrollEvents.length) {
+    el.innerHTML = `<span class="muted">Sin B-Roll añadido.</span>`;
+    return;
+  }
+  el.innerHTML = currentBrollEvents.map((b, i) => `
+    <div class="mini-item">
+      <span>${b.start}s–${b.end}s · ${b.path.split("\\").pop()}</span>
+      <button class="btn btn-small btn-secondary" onclick="removeBroll(${i})">✕</button>
+    </div>
+  `).join("");
+}
+window.removeBroll = (i) => { currentBrollEvents.splice(i, 1); renderBrollList(); };
+
+function updateLiveSubtitlePreview(currentTime) {
+  const box = $("liveSubPreview");
+  const preset = subtitlePresets[$("edSubPreset").value] || {};
+  const primary = $("edColorPrimary").value || preset.primary_color || "#ffffff";
+  const highlight = $("edColorHighlight").value || preset.highlight_color || "#ffd700";
+  const outline = preset.outline_color || "#000000";
+  const upper = preset.uppercase !== false;
+  box.style.fontFamily = preset.font || "Arial";
+  box.style.color = primary;
+  box.style.textShadow = `-2px -2px 0 ${outline}, 2px -2px 0 ${outline}, -2px 2px 0 ${outline}, 2px 2px 0 ${outline}`;
+  box.style.bottom = preset.position === "bottom" ? "10%" : "22%";
+
+  const words = parseSubtitlesTextarea();
+  if (!words.length) {
+    const sample = upper ? "VISTA PREVIA <span style='color:" + highlight + "'>VIRAL</span>" : "Vista previa <span style='color:" + highlight + "'>viral</span>";
+    box.innerHTML = sample;
+    return;
+  }
+  let idx = words.findIndex((w) => currentTime >= w.start && currentTime <= w.end);
+  if (idx === -1) idx = 0;
+  const chunkStart = Math.floor(idx / 3) * 3;
+  const chunk = words.slice(chunkStart, chunkStart + 3);
+  box.innerHTML = chunk.map((w, j) => {
+    const t = upper ? w.word.toUpperCase() : w.word;
+    return (chunkStart + j === idx)
+      ? `<span style="color:${highlight};font-size:1.12em;">${t}</span>`
+      : t;
+  }).join(" ");
+}
+
 function setupListeners() {
   $("btnNavNew").onclick = () => showView("new");
   $("btnBackProject").onclick = () => openProject(currentProject.id);
+
+  $("btnLiveMarker").onclick = async () => {
+    const res = await api("/api/live-marker/toggle", { method: "POST" });
+    updateLiveMarkerBtn(res.active);
+    if (res.active) alert("Sesión en vivo iniciada. Pulsa F9 en cualquier momento (incluso jugando) para marcar un clip.");
+  };
+
+  $("btnMarkNow").onclick = async () => {
+    const m = await api("/api/live-marker/mark", { method: "POST" });
+    alert(`Momento marcado en ${m.offset_sec}s (${m.session_name}).`);
+  };
+
+  $("edSubPreset").onchange = () => {
+    const p = subtitlePresets[$("edSubPreset").value];
+    if (p) {
+      $("edColorPrimary").value = p.primary_color;
+      $("edColorHighlight").value = p.highlight_color;
+    }
+    updateLiveSubtitlePreview($("edVideo").currentTime || 0);
+  };
+  $("edColorPrimary").oninput = () => updateLiveSubtitlePreview($("edVideo").currentTime || 0);
+  $("edColorHighlight").oninput = () => updateLiveSubtitlePreview($("edVideo").currentTime || 0);
+  $("edVideo").ontimeupdate = () => updateLiveSubtitlePreview($("edVideo").currentTime || 0);
+
+  $("btnAddSfx").onclick = () => {
+    const path = $("edSfxSelect").value;
+    const t = parseFloat($("edSfxTime").value);
+    if (!path || Number.isNaN(t)) return alert("Elige un archivo SFX y el segundo.");
+    currentSfxEvents.push({ time: t, path, volume: 0.9 });
+    renderSfxList();
+  };
+
+  $("btnSuggestSfx").onclick = async () => {
+    if (!currentClip) return;
+    const res = await api(`/api/clips/${currentClip.id}/suggest-sfx`);
+    const s = res.suggestions || [];
+    if (!s.length) return alert("No se detectaron picos de audio fuertes dentro de este clip.");
+    $("edSfxTime").value = s[0].time;
+    alert("Segundos sugeridos por picos de audio: " + s.map((x) => `${x.time}s`).join(", "));
+  };
+
+  $("btnAddBroll").onclick = () => {
+    const path = $("edBrollSelect").value;
+    const parts = ($("edBrollRange").value || "").split("-");
+    const s = parseFloat(parts[0]);
+    const e = parseFloat(parts[1]);
+    if (!path || Number.isNaN(s) || Number.isNaN(e) || e <= s) return alert("Elige B-Roll y rango válido (ej. 4-7).");
+    currentBrollEvents.push({ start: s, end: e, path });
+    renderBrollList();
+  };
+
+  $("btnPexelsSearch").onclick = async () => {
+    const q = prompt("¿Qué B-Roll quieres buscar en Pexels? (en inglés da más resultados, ej: gaming neon)");
+    if (!q) return;
+    try {
+      const res = await api(`/api/broll/search?q=${encodeURIComponent(q)}`);
+      if (!res.results.length) return alert("Sin resultados en Pexels.");
+      const first = res.results[0];
+      const dl = await api(`/api/broll/download?url=${encodeURIComponent(first.download_url)}&label=${encodeURIComponent(q)}`, { method: "POST" });
+      await loadAssets();
+      $("edBrollSelect").value = dl.path;
+      alert(`B-Roll descargado en F:\\gemini\\stream-clipper\\assets\\broll\\${dl.name}`);
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  $("btnDubEn").onclick = async () => {
+    if (!currentClip) return;
+    $("btnDubEn").textContent = "Doblando...";
+    try {
+      const res = await api(`/api/clips/${currentClip.id}/dub`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target_lang: "English" }),
+      });
+      $("edSubtitlesText").value = (res.translated_subtitles || []).map((w) => `${w.start}-${w.end} | ${w.word}`).join("\n");
+      alert(`Doblaje generado en local (motor: ${res.engine}). Pulsa 'Guardar y Re-Renderizar GPU' para aplicarlo al video.`);
+    } catch (err) {
+      alert("Error doblaje: " + err.message);
+    } finally {
+      $("btnDubEn").textContent = "Doblar Voz EN";
+    }
+  };
 
   $("btnWatcher").onclick = async () => {
     const res = await api("/api/watcher/toggle", { method: "POST" });
@@ -397,12 +564,17 @@ function setupListeners() {
             mode: $("edMode").value,
             facecam_rect: facecamRect,
             gameplay_rect: gameplayRect,
+            remove_silences: $("edJumpCuts").checked,
             normalize_audio: $("edNormAudio").checked,
             punch_in_zoom: $("edPunchZoom").checked,
             speaker_colors: $("edSpeakerColors").checked,
             remove_copyright_music: $("edDemucs").checked,
             music_path: $("edMusic").value,
+            sfx_events: currentSfxEvents,
+            broll_events: currentBrollEvents,
+            dub_audio_path: (currentClip.render_options || {}).dub_audio_path || "",
             subtitle_style: {
+              preset: $("edSubPreset").value,
               primary_color: $("edColorPrimary").value,
               highlight_color: $("edColorHighlight").value,
             },

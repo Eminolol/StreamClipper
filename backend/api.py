@@ -13,7 +13,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .broll import download_pexels_clip, list_local_broll, search_pexels_broll
 from .config import (
+    BROLL_DIR,
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_WHISPER_MODEL,
     FRONTEND_DIR,
@@ -25,11 +27,13 @@ from .config import (
     get_ffmpeg_exe,
 )
 from .db import get_conn, init_db, row_to_dict
+from .dubbing import dub_clip_local
+from .live_marker import LiveStreamMarker
 from .pipeline import render_single_clip_by_id, run_full_pipeline
 from .publishers.youtube import is_youtube_configured
 from .renderer import render_compilation_16_9
 from .scheduler import PublishSchedulerLoop, process_due_queue_items, schedule_clip_publish
-from .subtitles import translate_words_via_ollama
+from .subtitles import SUBTITLE_PRESETS, translate_words_via_ollama
 from .watcher import OBSWatchFolder
 
 app = FastAPI(title="StreamClipper Local", version="1.0.0")
@@ -48,6 +52,7 @@ def _start_pipeline_async(project_id: str, **kwargs):
 
 obs_watcher = OBSWatchFolder(on_new_video=lambda pid: _start_pipeline_async(pid))
 publish_scheduler = PublishSchedulerLoop(interval_sec=30)
+live_marker = LiveStreamMarker()
 
 
 @app.on_event("startup")
@@ -61,6 +66,7 @@ def _on_startup():
 def _on_shutdown():
     obs_watcher.stop()
     publish_scheduler.stop()
+    live_marker.stop_session()
 
 
 # --- Pydantic Models ---
@@ -134,7 +140,49 @@ def health():
 def list_assets():
     music = [str(p) for p in sorted(MUSIC_DIR.glob("*")) if p.is_file()]
     sfx = [str(p) for p in sorted(SFX_DIR.glob("*")) if p.is_file()]
-    return {"music": music, "sfx": sfx}
+    broll = list_local_broll()
+    return {"music": music, "sfx": sfx, "broll": broll}
+
+
+@app.get("/api/subtitle-presets")
+def get_subtitle_presets():
+    return SUBTITLE_PRESETS
+
+
+# --- Live Stream Hotkey Marker (F9) ---
+@app.get("/api/live-marker/status")
+def live_marker_status():
+    return live_marker.status()
+
+
+@app.post("/api/live-marker/toggle")
+def live_marker_toggle(session_name: str = ""):
+    if live_marker.active:
+        return live_marker.stop_session()
+    return live_marker.start_session(session_name)
+
+
+@app.post("/api/live-marker/mark")
+def live_marker_mark(note: str = "Momento marcado"):
+    return live_marker.add_marker(note)
+
+
+# --- B-Roll (Local & Pexels) ---
+@app.get("/api/broll/search")
+def broll_search(q: str, api_key: str = ""):
+    try:
+        return {"results": search_pexels_broll(q, api_key=api_key)}
+    except Exception as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/broll/download")
+def broll_download(url: str, label: str = "broll"):
+    try:
+        p = download_pexels_clip(url, label=label)
+        return {"path": str(p), "name": p.name}
+    except Exception as exc:
+        raise HTTPException(500, str(exc))
 
 
 @app.post("/api/watcher/toggle")
@@ -351,6 +399,62 @@ def translate_clip_subtitles(clip_id: str, req: TranslateRequest):
     with get_conn() as conn:
         conn.execute("UPDATE clips SET subtitles_json = ? WHERE id = ?", (json.dumps(translated, ensure_ascii=False), clip_id))
     return {"subtitles": translated}
+
+
+@app.post("/api/clips/{clip_id}/dub")
+def dub_clip_endpoint(clip_id: str, req: TranslateRequest):
+    with get_conn() as conn:
+        clip = row_to_dict(conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone())
+        if not clip:
+            raise HTTPException(404, "Clip no encontrado")
+        proj = row_to_dict(conn.execute("SELECT * FROM projects WHERE id = ?", (clip["project_id"],)).fetchone())
+
+    words = json.loads(clip["subtitles_json"] or "[]")
+    out_dir = PROJECTS_DIR / proj["id"] / "clips" / f"{clip_id}_dub"
+    try:
+        res = dub_clip_local(
+            words=words,
+            source_video=Path(proj["video_path"]),
+            clip_start=float(clip["start_sec"]),
+            out_dir=out_dir,
+            target_lang=req.target_lang,
+            model_name=req.model_name,
+        )
+    except Exception as exc:
+        raise HTTPException(500, str(exc))
+
+    opts = json.loads(clip["render_options_json"] or "{}")
+    opts["dub_audio_path"] = res["dub_audio_path"]
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE clips SET subtitles_json = ?, render_options_json = ? WHERE id = ?",
+            (
+                json.dumps(res["translated_subtitles"], ensure_ascii=False),
+                json.dumps(opts, ensure_ascii=False),
+                clip_id,
+            ),
+        )
+    return res
+
+
+@app.get("/api/clips/{clip_id}/suggest-sfx")
+def suggest_sfx_timestamps(clip_id: str):
+    """Returns suggested clip-relative timestamps for SFX based on detected audio peaks."""
+    with get_conn() as conn:
+        clip = row_to_dict(conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone())
+        if not clip:
+            raise HTTPException(404, "Clip no encontrado")
+        proj = row_to_dict(conn.execute("SELECT signals_path FROM projects WHERE id = ?", (clip["project_id"],)).fetchone())
+
+    suggestions = []
+    if proj and proj.get("signals_path") and Path(proj["signals_path"]).exists():
+        sig = json.loads(Path(proj["signals_path"]).read_text(encoding="utf-8"))
+        cs, ce = float(clip["start_sec"]), float(clip["end_sec"])
+        for p in sig.get("audio_peaks") or []:
+            ps = float(p["start"])
+            if cs <= ps <= ce:
+                suggestions.append({"time": round(ps - cs, 2), "intensity": p["intensity"]})
+    return {"suggestions": suggestions[:6]}
 
 
 @app.post("/api/clips/{clip_id}/feedback")
